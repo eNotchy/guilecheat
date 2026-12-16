@@ -3,9 +3,7 @@
    [clojure.string  :as str]
    [clojure.zip     :as zip]
    [hickory.core    :as hick]
-   [hickory.select  :as sel])) 
-
-(defonce !document (atom nil))
+   [hickory.select  :as sel]))
 
 (def external-url "https://doc.guix.gnu.org/guile/latest/en/guile.html")
 
@@ -16,33 +14,8 @@
     (sel/class :subsection-level-extent)
     (sel/class :subsubsection-level-extent)))
 
-(defn getem [zipper]
-  {:heading (-> zipper
-                (sel/up-pred secsel)
-                zip/node
-                :attrs
-                :id)
-   :name    (->> zipper
-                 zip/node
-                 (sel/select (sel/descendant (sel/class :def-name)))
-                 first
-                 :content
-                 first)
-   :index   (->> zipper
-                 zip/node
-                 (sel/select (sel/attr :id #(str/starts-with? % "index-")))
-                 first
-                 :attrs
-                 :id)})
-
-(def !deffns
-    (->> @!document
-         (sel/select-locs (sel/class :deffn))
-         (mapv getem)
-         delay))
-     
-(def !heading->deffns
-  (delay (group-by :heading @!deffns)))
+(defn up-to-parent-section [loc]
+  (sel/up-pred loc secsel))
 
 (def url-replacements
   (into (array-map)
@@ -55,76 +28,113 @@
         url-replacements))
 
 (defn heading-id->url
-  "Turn HTML id's of chapters and sections into URLs on the GNU homepage"
+  "Return an URL pointing to the manual section."
   [id]
   (format "https://doc.guix.gnu.org/guile/latest/en/html_node/%s.html"
           (reduce-kv str/replace id url-replacements)))
 
 (defn id->title
-  "Turn HTML id's of chapters and sections into readable titles"
+  "Turn HTML id's of chapters and sections into readable titles."
   [id]
   (reduce-kv str/replace id title-replacements))
 
-(defn deffn->md [{:keys [heading name index]}]
+(defn find-level [loc]
+  (sel/count-until up-to-parent-section loc nil?))
+
+(defn deffn->name+index [node]
+  {:name  (->> node
+               (sel/select (sel/class :def-name))
+               first
+               :content
+               first)
+   :index (->> node
+               (sel/select (sel/attr :id #(str/starts-with? % "index-")))
+               first
+               :attrs
+               :id)})
+
+;;; ├──────────────────── Markdown rendering
+
+(defn deffn->markdown [heading {:keys [name index]}]
   (format "[%s](%s#%s)" name (heading-id->url heading) index))
 
-(defn deffn->org [{:keys [name index heading]}]
-  (format "[[%s#%s][%s]]" (heading-id->url heading) index name))
-
-
-(defn heading->md [loc]
-  (let [indentation (cond ((sel/class :chapter-level-extent) loc)       "##"
-                          ((sel/class :section-level-extent) loc)       "###"
-                          ((sel/class :subsection-level-extent) loc)    "####"
-                          ((sel/class :subsubsection-level-extent) loc) "#####")
-        node        (zip/node loc)
-        id          (get-in node [:attrs :id])
-        title       (id->title id)
-        has-deffns? (pos? (count (sel/select (sel/descendant (sel/class :deffn)) node)))
-        items       (mapv deffn->md (@!heading->deffns id))]
-    (cond (seq items) (str indentation \space title \newline (str/join \newline items))
-          has-deffns? (str indentation \space title)
-          :else       nil)))
-
-(defn heading->org [loc]
-  (let [indentation (cond ((sel/class :chapter-level-extent) loc)       "**"
-                          ((sel/class :section-level-extent) loc)       "***"
-                          ((sel/class :subsection-level-extent) loc)    "****"
-                          ((sel/class :subsubsection-level-extent) loc) "*****")
-        node        (zip/node loc)
-        id          (get-in node [:attrs :id])
-        title       (id->title id)
-        has-deffns? (pos? (count (sel/select (sel/descendant (sel/class :deffn)) node)))
-        items       (mapv deffn->org (@!heading->deffns id))]
-    (cond (seq items) (str indentation \space title \newline (str/join \space items))
-          has-deffns? (str indentation \space title)
-          :else       nil)))
+(defn heading->markdown [loc]
+  (let [indent    (-> loc
+                      find-level
+                      inc
+                      (repeat "#")
+                      str/join)
+        node      (zip/node loc)
+        id        (get-in node [:attrs :id])
+        title     (id->title id)
+        from-subs (->> (assoc-in node [:attrs :class] "")
+                       (sel/select (sel/descendant secsel (sel/class :deffn)))
+                       set)
+        deffns    (->> node
+                       (sel/select (sel/class :deffn))
+                       (remove from-subs)
+                       (mapv deffn->name+index)
+                       (mapv #(deffn->markdown id %))
+                       (str/join \space))]
+    (if (str/blank? deffns)
+      (str indent \space title)
+      (str indent \space title \newline deffns))))
 
 (defn render-markdown [htree]
-  (->> (sel/select-locs secsel htree)
-       (keep heading->md)
+  (->> htree
+       (sel/select-locs (sel/and secsel (sel/has-descendant (sel/class :deffn))))
+       (mapv heading->markdown)
        (str/join \newline)
        (str "# Guile Cheatsheet\n")))
 
+;;; ├──────────────────── Orgmode rendering
+
+(defn deffn->org [heading {:keys [name index]}]
+  (format "[[%s#%s][%s]]" (heading-id->url heading) index name))
+
+(defn heading->org [loc]
+  (let [indent    (-> loc
+                      find-level
+                      inc
+                      (repeat "*")
+                      str/join)
+        node      (zip/node loc)
+        id        (get-in node [:attrs :id])
+        title     (id->title id)
+        from-subs (->> (assoc-in node [:attrs :class] "")
+                       (sel/select (sel/descendant secsel (sel/class :deffn)))
+                       set)
+        deffns    (->> node
+                       (sel/select (sel/class :deffn))
+                       (remove from-subs)
+                       (mapv deffn->name+index)
+                       (mapv #(deffn->org id %))
+                       (str/join \space))]
+    (if (str/blank? deffns)
+      (str indent \space title)
+      (str indent \space title \newline deffns))))
+
 (defn render-org [htree]
-  (->> (sel/select-locs secsel htree)
-       (keep heading->org)
+  (->> htree
+       (sel/select-locs (sel/and secsel (sel/has-descendant (sel/class :deffn))))
+       (mapv heading->org)
        (str/join \newline)
        (str "* Guile Cheatsheet\n")))
 
+;;; ├──────────────────── Main
+
 (defn -main
   [& args]
-  (let [src    (or (second args) external-url)
-        dest   (first args)
-        html   (slurp src)
-        htree  (->> html
-                    hick/parse
-                    hick/as-hickory
-                    (reset! !document))
-        output (cond (nil? dest)                 (render-org htree)
-                     (str/ends-with? dest "md")  (render-markdown htree)
-                     (str/ends-with? dest "org") (render-org htree)
-                     :else                       (render-org htree))]
-    (if (nil? dest)
-      (println output)
-      (spit dest output))))
+  (let [src   (or (second args) external-url)
+        dest  (first args)
+        htree (-> src
+                  slurp
+                  hick/parse
+                  hick/as-hickory)
+        write (if (and dest (not= "-" dest))
+                (partial spit dest)
+                #'println)]
+    (write (cond (nil? dest)                 (render-org htree)
+                 (str/ends-with? dest "md")  (render-markdown htree)
+                 (str/ends-with? dest "org") (render-org htree)
+                 :else                       (render-org htree)))))
