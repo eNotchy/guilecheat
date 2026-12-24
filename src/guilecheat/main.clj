@@ -5,7 +5,9 @@
    [hickory.core    :as hick]
    [hickory.select  :as sel]))
 
-(def external-url "https://doc.guix.gnu.org/guile/latest/en/guile.html")
+
+(def base-url "https://doc.guix.gnu.org/guile/latest/en/")
+(def external-url (str base-url "guile.html"))
 
 (def secsel
   (sel/or
@@ -17,21 +19,16 @@
 (defn up-to-parent-section [loc]
   (sel/up-pred loc secsel))
 
-(def url-replacements
-  (into (array-map)
+(def title-replacements
+  (into (array-map "-" " ")
         (map (juxt #(format "_%04x" %)
                    #(str (char %))))
         (range 128)))
 
-(def title-replacements
-  (into (array-map "-" " ")
-        url-replacements))
-
 (defn heading-id->url
-  "Return an URL pointing to the manual section."
+  "Return a URL pointing to the manual section."
   [id]
-  (format "https://doc.guix.gnu.org/guile/latest/en/html_node/%s.html"
-          (reduce-kv str/replace id url-replacements)))
+  (str base-url "html_node/" id ".html"))
 
 (defn id->title
   "Turn HTML id's of chapters and sections into readable titles."
