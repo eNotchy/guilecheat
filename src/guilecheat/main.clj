@@ -5,7 +5,6 @@
    [hickory.core    :as hick]
    [hickory.select  :as sel]))
 
-
 (def base-url "https://doc.guix.gnu.org/guile/latest/en/")
 (def external-url (str base-url "guile.html"))
 
@@ -121,10 +120,8 @@
 ;;; ├──────────────────── Main
 
 (defn -main
-  [& args]
-  (let [src   (or (second args) external-url)
-        dest  (first args)
-        htree (-> src
+  [& [dest src]]
+  (let [htree (-> (or src external-url)
                   slurp
                   hick/parse
                   hick/as-hickory)
