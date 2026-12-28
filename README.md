@@ -20,7 +20,13 @@ clojure -M:run-m guile-cheatsheet.org
 ```
 
 ## TODO 
-- make an HTML version with a search bar, similar to [Andy Fingerhut's Clojure cheatsheet](https://jafingerhut.github.io/cheatsheet/clojuredocs/cheatsheet-tiptip-no-cdocs-summary.html).
+- Make an HTML version with a search bar, similar to [Andy Fingerhut's Clojure cheatsheet](https://jafingerhut.github.io/cheatsheet/clojuredocs/cheatsheet-tiptip-no-cdocs-summary.html).
+- Put Scheme variables into their own sections
+- Capture all Scheme procedures (the current version of the generator program misses a lot of them)
+
+## License
+- The generator program in this repository is released under the terms of the MIT license.
+- Its output, the cheatsheet itself, is derivative of the Guile Reference Manual and therefore released under the terms of the same license, the [GNU Free Documentation License](https://doc.guix.gnu.org/guile/3.0.11/en/html_node/GNU-Free-Documentation-License.html).
 
 ## Screenshots
 This is how the Org version looks like in Doom Emacs:
